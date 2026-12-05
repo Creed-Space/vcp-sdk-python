@@ -1,5 +1,14 @@
 """Fail-secure Ed25519 + sha256 verification of Creed Commons artifacts.
 
+A pinned or namespace key may also be an ``Ed25519+ML-DSA-65`` hybrid key
+(``ed25519+mldsa65:<base64>`` of the 1984-byte Ed25519 || ML-DSA-65 public key,
+under its own key id). A hybrid key accepts only a sidecar whose ``algorithm``
+is ``Ed25519+ML-DSA-65`` and whose ``signature`` is the 3373-byte Ed25519 ||
+ML-DSA-65 signature over the same domain-separated bytes; both halves must
+verify. An Ed25519 key accepts only ``Ed25519`` sidecars, exactly as before.
+Set ``VCP_HUB_REQUIRE_PQ=1`` (or pass ``require_pq=True``) to refuse Ed25519-only
+signer keys.
+
 Every path through this module either returns a fully verified artifact or raises
 :class:`VerificationError`. There is no partial trust: unknown signer key, missing
 signature, hash mismatch, malformed sidecar, or the ``cryptography`` package being
@@ -15,6 +24,7 @@ from __future__ import annotations
 import base64
 import binascii
 import hashlib
+import os
 import re
 from dataclasses import dataclass
 from typing import Any
@@ -24,6 +34,12 @@ from .errors import VerificationError
 from .keys import PINNED_PUBLISHER_KEYS
 
 SUPPORTED_ALGORITHM = "Ed25519"
+HYBRID_ALGORITHM = "Ed25519+ML-DSA-65"
+HYBRID_KEY_PREFIX = "ed25519+mldsa65:"
+SUPPORTED_ALGORITHMS = frozenset({SUPPORTED_ALGORITHM, HYBRID_ALGORITHM})
+HYBRID_PUBLIC_KEY_LENGTH = 32 + 1952
+HYBRID_SIGNATURE_LENGTH = 64 + 3309
+_SIGNATURE_LENGTHS = {SUPPORTED_ALGORITHM: 64, HYBRID_ALGORITHM: HYBRID_SIGNATURE_LENGTH}
 SUPPORTED_SIG_VERSION = 1
 MAX_SIGNATURE_SIDECAR_BYTES = 64 * 1024
 MAX_KEY_ID_LENGTH = 128
@@ -75,8 +91,68 @@ class VerifiedArtifact:
     public_key_pem: str = ""  # the exact PEM that verified; pinned by vcp.lock
 
 
+def _require_pq_default() -> bool:
+    return os.environ.get("VCP_HUB_REQUIRE_PQ", "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+class _HybridPublicKey:
+    """Ed25519 || ML-DSA-65 public key; ``verify`` requires BOTH halves."""
+
+    def __init__(self, raw: bytes) -> None:
+        self.raw = raw
+
+    def verify(self, signature: bytes, message: bytes) -> None:
+        from cryptography.exceptions import InvalidSignature, UnsupportedAlgorithm
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+
+        if len(signature) != HYBRID_SIGNATURE_LENGTH:
+            raise InvalidSignature
+        try:
+            from cryptography.hazmat.primitives.asymmetric import mldsa
+        except ImportError as exc:
+            raise VerificationError(
+                "this hybrid (Ed25519+ML-DSA-65) key needs a 'cryptography' release with ML-DSA "
+                "(the mldsa module; verified with 50.0 and 51.0); refusing"
+            ) from exc
+        classical_valid = True
+        try:
+            Ed25519PublicKey.from_public_bytes(self.raw[:32]).verify(signature[:64], message)
+        except (InvalidSignature, ValueError):
+            classical_valid = False
+        try:
+            pq_key = mldsa.MLDSA65PublicKey.from_public_bytes(self.raw[32:])
+        except UnsupportedAlgorithm as exc:
+            raise VerificationError("ML-DSA-65 is unavailable on this cryptography backend; refusing") from exc
+        except ValueError:
+            raise InvalidSignature from None
+        pq_valid = True
+        try:
+            pq_key.verify(signature[64:], message)
+        except InvalidSignature:
+            pq_valid = False
+        if not (classical_valid and pq_valid):
+            raise InvalidSignature
+
+
+def _load_hybrid_key(key_id: str, value: str) -> _HybridPublicKey:
+    try:
+        raw = base64.b64decode(value[len(HYBRID_KEY_PREFIX) :], validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise VerificationError(f"pinned hybrid key {key_id!r} is not valid base64") from exc
+    if len(raw) != HYBRID_PUBLIC_KEY_LENGTH:
+        raise VerificationError(f"pinned hybrid key {key_id!r} must decode to exactly {HYBRID_PUBLIC_KEY_LENGTH} bytes")
+    return _HybridPublicKey(raw)
+
+
+def _key_algorithm(pem: str) -> str:
+    return HYBRID_ALGORITHM if pem.startswith(HYBRID_KEY_PREFIX) else SUPPORTED_ALGORITHM
+
+
 def _load_public_key(key_id: str, publisher_keys: dict[str, str] | None = None):  # -> Ed25519PublicKey
     """Load a trusted publisher key. Unknown key ids and missing crypto refuse.
+
+    A value tagged ``ed25519+mldsa65:`` loads as an Ed25519+ML-DSA-65 hybrid key;
+    any other value must be an Ed25519 SubjectPublicKeyInfo PEM.
 
     ``publisher_keys`` scopes trust to one namespace's registered keys (from a
     root-verified namespace registry). ``None`` means the pinned ROOT allowlist.
@@ -103,6 +179,8 @@ def _load_public_key(key_id: str, publisher_keys: dict[str, str] | None = None):
         ) from exc
     if not isinstance(pem, str):
         raise VerificationError(f"pinned key {key_id!r} is not a PEM string")
+    if pem.startswith(HYBRID_KEY_PREFIX):
+        return _load_hybrid_key(key_id, pem), pem
     try:
         key = load_pem_public_key(pem.encode("ascii"))
     except (UnicodeEncodeError, ValueError, TypeError) as exc:
@@ -130,9 +208,10 @@ def parse_signature_sidecar(
     version = sig_data.get("version")
     if type(version) is not int or version not in allowed_versions:
         raise VerificationError(f"unsupported signature sidecar version {sig_data.get('version')!r}")
-    if sig_data.get("algorithm") != SUPPORTED_ALGORITHM:
+    if sig_data.get("algorithm") not in SUPPORTED_ALGORITHMS:
         raise VerificationError(
-            f"unsupported signature algorithm {sig_data.get('algorithm')!r}; only {SUPPORTED_ALGORITHM} is accepted"
+            f"unsupported signature algorithm {sig_data.get('algorithm')!r}; only {SUPPORTED_ALGORITHM} "
+            f"or {HYBRID_ALGORITHM} is accepted"
         )
     for field in ("key_id", "content_hash", "signature"):
         if not isinstance(sig_data.get(field), str) or not sig_data[field]:
@@ -147,6 +226,21 @@ def parse_signature_sidecar(
     ):
         raise VerificationError("signature sidecar signed_at must be a non-empty string of at most 128 characters")
     return sig_data
+
+
+def _check_key_algorithm(sig_data: dict[str, Any], key_id: str, pem: str, require_pq: bool | None) -> int:
+    """Bind the sidecar algorithm to the trusted key's algorithm; return the signature length."""
+    key_algorithm = _key_algorithm(pem)
+    if sig_data["algorithm"] != key_algorithm:
+        raise VerificationError(
+            f"signature algorithm {sig_data['algorithm']!r} does not match the {key_algorithm} key "
+            f"{key_id!r}; refusing (no cross-algorithm or partial verification)"
+        )
+    if (_require_pq_default() if require_pq is None else require_pq) and key_algorithm != HYBRID_ALGORITHM:
+        raise VerificationError(
+            f"post-quantum policy (VCP_HUB_REQUIRE_PQ) requires a {HYBRID_ALGORITHM} key; {key_id!r} is Ed25519-only"
+        )
+    return _SIGNATURE_LENGTHS[key_algorithm]
 
 
 def _ref_bytes(ref: str) -> bytes:
@@ -173,6 +267,7 @@ def verify_artifact_bytes(
     publisher_keys: dict[str, str] | None = None,
     *,
     ref: str,
+    require_pq: bool | None = None,
 ) -> VerifiedArtifact:
     """Verify artifact ``content`` against its signature sidecar and expected hash.
 
@@ -245,13 +340,14 @@ def verify_artifact_bytes(
 
     key_id = sig_data["key_id"]
     public_key, public_key_pem = _load_public_key(key_id, publisher_keys)
+    signature_length = _check_key_algorithm(sig_data, key_id, public_key_pem, require_pq)
 
     try:
         signature = base64.b64decode(sig_data["signature"], validate=True)
     except (binascii.Error, ValueError) as exc:
         raise VerificationError(f"signature is not valid base64: {exc}") from exc
-    if len(signature) != 64:
-        raise VerificationError("Ed25519 signature must decode to exactly 64 bytes")
+    if len(signature) != signature_length:
+        raise VerificationError(f"{sig_data['algorithm']} signature must decode to exactly {signature_length} bytes")
 
     try:
         from cryptography.exceptions import InvalidSignature
@@ -262,7 +358,7 @@ def verify_artifact_bytes(
     try:
         public_key.verify(signature, message)
     except InvalidSignature as exc:
-        raise VerificationError(f"Ed25519 signature verification FAILED for key {key_id!r}") from exc
+        raise VerificationError(f"{sig_data['algorithm']} signature verification FAILED for key {key_id!r}") from exc
 
     return VerifiedArtifact(
         key_id=key_id,
@@ -278,6 +374,8 @@ def verify_detached(
     context: bytes,
     what: str,
     publisher_keys: dict[str, str] | None = None,
+    *,
+    require_pq: bool | None = None,
 ) -> VerifiedArtifact:
     """Verify a domain-separated detached signature over ``context + content``.
 
@@ -303,13 +401,16 @@ def verify_detached(
 
     key_id = sig_data["key_id"]
     public_key, public_key_pem = _load_public_key(key_id, publisher_keys)
+    signature_length = _check_key_algorithm(sig_data, key_id, public_key_pem, require_pq)
 
     try:
         signature = base64.b64decode(sig_data["signature"], validate=True)
     except (binascii.Error, ValueError) as exc:
         raise VerificationError(f"{what} signature is not valid base64: {exc}") from exc
-    if len(signature) != 64:
-        raise VerificationError(f"{what} Ed25519 signature must decode to exactly 64 bytes")
+    if len(signature) != signature_length:
+        raise VerificationError(
+            f"{what} {sig_data['algorithm']} signature must decode to exactly {signature_length} bytes"
+        )
 
     try:
         from cryptography.exceptions import InvalidSignature

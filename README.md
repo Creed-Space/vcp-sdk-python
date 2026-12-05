@@ -75,6 +75,13 @@ additionally carries a domain-separated **root counter-signature** (issued
 after lint + red-team + human review) that the client checks on install and
 on every `vcp verify`.
 
+Any pinned or namespace key may instead be an Ed25519+ML-DSA-65 hybrid key,
+written `ed25519+mldsa65:<base64>` under its own key id. A hybrid key accepts
+only sidecars with `"algorithm": "Ed25519+ML-DSA-65"` and a 3373-byte signature
+whose Ed25519 and ML-DSA-65 halves both verify; an Ed25519 key accepts only
+`Ed25519` sidecars. Set `VCP_HUB_REQUIRE_PQ=1` to refuse Ed25519-only signer
+keys. No hybrid key is pinned yet.
+
 ## CLI — protocol operations
 
 Alongside the Creed Commons commands, `vcp` runs the protocol operations

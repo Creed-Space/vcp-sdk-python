@@ -13,7 +13,13 @@ Key provenance: exported from the Creed Space signing infrastructure
 
 from __future__ import annotations
 
-# key_id -> PEM-encoded Ed25519 public key (SubjectPublicKeyInfo)
+# key_id -> PEM-encoded Ed25519 public key (SubjectPublicKeyInfo), or an
+# Ed25519+ML-DSA-65 hybrid key written as "ed25519+mldsa65:<base64>" of the
+# 1984-byte Ed25519 (32) || ML-DSA-65 (1952) public key. A hybrid key is a new
+# key with its OWN key id (never reuse an Ed25519 key id): it verifies only
+# sidecars whose algorithm is "Ed25519+ML-DSA-65", and both halves must verify.
+# No hybrid key is pinned yet. Pin one in a client release well before the
+# Ed25519 keys are retired, because pins only change through a release.
 PINNED_PUBLISHER_KEYS: dict[str, str] = {
     "constitution-signer": (
         "-----BEGIN PUBLIC KEY-----\n"
