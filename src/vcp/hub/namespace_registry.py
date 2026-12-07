@@ -25,6 +25,8 @@ documented in the vcp-hub repo's GOVERNANCE.md.
 
 from __future__ import annotations
 
+import base64
+import binascii
 import re
 from dataclasses import dataclass
 
@@ -33,6 +35,7 @@ from .errors import VerificationError
 from .keys import PINNED_PUBLISHER_KEYS
 from .verify import (
     HYBRID_KEY_PREFIX,
+    HYBRID_PUBLIC_KEY_LENGTH,
     MAX_KEY_ID_LENGTH,
     MAX_SIGNATURE_SIDECAR_BYTES,
     NS_REGISTRY_CONTEXT,
@@ -216,8 +219,41 @@ def load_hub_namespace_registry(hub_root) -> NamespaceRegistry:
     )
 
 
-def _pinned_pem_bodies() -> set[str]:
-    return {pem.strip() for pem in PINNED_PUBLISHER_KEYS.values()}
+def _extract_public_key_material(label: str, pem: str) -> tuple[bytes, bytes | None]:
+    """Decode a PEM Ed25519 or hybrid public key into raw (ed25519_32, mldsa65_1952 | None)."""
+    if pem.startswith(HYBRID_KEY_PREFIX):
+        try:
+            raw = base64.b64decode(pem[len(HYBRID_KEY_PREFIX) :], validate=True)
+        except (binascii.Error, ValueError) as exc:
+            raise VerificationError(f"{label} is not valid base64") from exc
+        if len(raw) != HYBRID_PUBLIC_KEY_LENGTH:
+            raise VerificationError(f"{label} must decode to exactly {HYBRID_PUBLIC_KEY_LENGTH} bytes")
+        return raw[:32], raw[32:]
+    try:
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+        from cryptography.hazmat.primitives.serialization import load_pem_public_key
+    except ImportError as exc:
+        raise VerificationError(
+            "the 'cryptography' package is unavailable; refusing (install this checkout with the [hub] extra)"
+        ) from exc
+    try:
+        key = load_pem_public_key(pem.encode("ascii"))
+    except (UnicodeEncodeError, ValueError, TypeError) as exc:
+        raise VerificationError(f"{label} failed to load as a PEM public key: {exc}") from exc
+    if not isinstance(key, Ed25519PublicKey):
+        raise VerificationError(f"{label} is not an Ed25519 public key")
+    return key.public_bytes_raw(), None
+
+
+def _pinned_root_key_halves() -> tuple[set[bytes], set[bytes]]:
+    ed_halves: set[bytes] = set()
+    pq_halves: set[bytes] = set()
+    for key_id, pem in PINNED_PUBLISHER_KEYS.items():
+        ed_raw, pq_raw = _extract_public_key_material(f"pinned root key {key_id!r}", pem)
+        ed_halves.add(ed_raw)
+        if pq_raw is not None:
+            pq_halves.add(pq_raw)
+    return ed_halves, pq_halves
 
 
 def parse_namespace_registry(registry_bytes: bytes, sig_bytes: bytes | None) -> NamespaceRegistry:
@@ -256,7 +292,7 @@ def parse_namespace_registry(registry_bytes: bytes, sig_bytes: bytes | None) -> 
         raise VerificationError(f"namespace registry exceeds namespace-count cap of {MAX_REGISTERED_NAMESPACES}")
 
     namespaces: dict[str, dict[str, str]] = {}
-    root_pems = _pinned_pem_bodies()
+    root_ed_keys, root_pq_keys = _pinned_root_key_halves()
     folded_names: dict[str, str] = {}
     total_keys = 0
     for name, record in raw.items():
@@ -290,7 +326,12 @@ def parse_namespace_registry(registry_bytes: bytes, sig_bytes: bytes | None) -> 
                 raise VerificationError(
                     f"namespace {name!r}: key {key_id!r} is not a PEM or {HYBRID_KEY_PREFIX[:-1]} public key"
                 )
-            if name != FOUNDER_NAMESPACE and (key_id in PINNED_PUBLISHER_KEYS or pem.strip() in root_pems):
+            ed_raw, pq_raw = _extract_public_key_material(f"namespace {name!r}: key {key_id!r}", pem)
+            if name != FOUNDER_NAMESPACE and (
+                key_id in PINNED_PUBLISHER_KEYS
+                or ed_raw in root_ed_keys
+                or (pq_raw is not None and pq_raw in root_pq_keys)
+            ):
                 raise VerificationError(
                     f"namespace {name!r}: key {key_id!r} collides with a pinned ROOT key id or key; "
                     "community namespaces can never claim root identity"

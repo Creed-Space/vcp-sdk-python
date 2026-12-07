@@ -37,7 +37,7 @@ from .registry import (
     validate_artifact_filename,
     validate_ref,
 )
-from .verify import MAX_SIGNATURE_SIDECAR_BYTES, verify_artifact_bytes
+from .verify import HYBRID_KEY_PREFIX, MAX_SIGNATURE_SIDECAR_BYTES, verify_artifact_bytes
 
 SOURCE_REPO = "https://github.com/Creed-Space/Rewind"
 MAX_FRONTMATTER_BYTES = 64 * 1024
@@ -45,6 +45,8 @@ MAX_FRONTMATTER_BYTES = 64 * 1024
 
 def _read_bounded(path: Path, cap: int, description: str) -> bytes:
     try:
+        if path.is_symlink():
+            raise HubError(f"{description} must not be a symbolic link")
         if not path.is_file():
             raise HubError(f"{description} is not a regular file")
         if path.stat().st_size > cap:
@@ -260,9 +262,10 @@ def build_entry(
     # MVP issues only the `signed` tier: signature+hash+schema verified, semantics
     # NOT vouched for. `verified` requires lint + red-team + counter-signature and
     # is never set by this tool.
+    sig_scheme = "ed25519+mldsa65" if verified.public_key_pem.startswith(HYBRID_KEY_PREFIX) else "ed25519"
     entry["trust_tier"] = "signed"
     entry["distribution"] = {
-        "signatures": {"ed25519": verified.key_id},
+        "signatures": {sig_scheme: verified.key_id},
         "source_repo": SOURCE_REPO,
         "artifact": artifact_path.name,
     }
