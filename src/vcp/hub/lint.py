@@ -317,11 +317,14 @@ def build_index(hub_root: str | Path) -> tuple[dict[str, Any], LintReport]:
 
 def _existing_freshness(root: Path) -> dict[str, str]:
     index_path = root / "index.json"
+    if index_path.is_symlink():
+        raise VerificationError("index.json must not be a symbolic link")
     if not index_path.is_file():
         return {}
+    raw = _read_bounded(index_path, MAX_FETCH_BYTES, "index.json")
     try:
-        existing = loads_strict(_read_bounded(index_path, MAX_FETCH_BYTES, "index.json").decode("utf-8"))
-    except (HubError, UnicodeDecodeError, ValueError, RecursionError):
+        existing = loads_strict(raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError, RecursionError):
         return {}
     if not isinstance(existing, dict):
         return {}
@@ -330,10 +333,15 @@ def _existing_freshness(root: Path) -> dict[str, str]:
 
 def _existing_sequence(root: Path) -> int:
     index_path = root / "index.json"
+    if index_path.is_symlink():
+        raise VerificationError("index.json must not be a symbolic link")
     if index_path.is_file():
+        raw = _read_bounded(index_path, MAX_FETCH_BYTES, "index.json")
         try:
-            existing = loads_strict(_read_bounded(index_path, MAX_FETCH_BYTES, "index.json").decode("utf-8"))
-        except (HubError, UnicodeDecodeError, ValueError, RecursionError):
+            existing = loads_strict(raw.decode("utf-8"))
+        except (UnicodeDecodeError, ValueError, RecursionError):
+            return 1
+        if not isinstance(existing, dict):
             return 1
         seq = existing.get("sequence")
         if type(seq) is int and seq >= 1:
@@ -344,9 +352,11 @@ def _existing_sequence(root: Path) -> int:
 def write_index(hub_root: str | Path) -> LintReport:
     """Regenerate ``<hub_root>/index.json`` from lint-passing entries."""
     root = Path(hub_root).resolve()
+    index_path = root / "index.json"
+    if index_path.is_symlink():
+        raise VerificationError("index.json must not be a symbolic link")
     index, report = build_index(root)
     root.mkdir(parents=True, exist_ok=True)
-    index_path = root / "index.json"
     fd, raw_temp = tempfile.mkstemp(prefix=".index.json.", suffix=".tmp", dir=root)
     temp_path = Path(raw_temp)
     try:

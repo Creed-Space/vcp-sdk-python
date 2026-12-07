@@ -102,6 +102,10 @@ def uri_to_canonical(uri: str) -> str:
         raise ValueError("VCP URI must be a string")
     if len(uri) > MAX_TOKEN_INPUT_LENGTH:
         raise ValueError(f"VCP URI exceeds maximum length {MAX_TOKEN_INPUT_LENGTH}")
+    if any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in uri):
+        raise ValueError("VCP URI cannot contain whitespace or control characters")
+    if "?" in uri or "#" in uri:
+        raise ValueError("VCP URI cannot contain a query or fragment")
     if uri.startswith(_CREED_SCHEME):
         rest = uri[len(_CREED_SCHEME) :]
         parts = rest.split("/", 1)
@@ -120,10 +124,25 @@ def uri_to_canonical(uri: str) -> str:
         raise ValueError("VCP URI path cannot contain a namespace suffix")
     version: str | None = None
     if "@" in path:
-        path, version = path.rsplit("@", 1)
+        if path.count("@") > 1:
+            raise ValueError("VCP URI path cannot contain multiple '@' characters")
+        path, version = path.split("@", 1)
+        if not version:
+            raise ValueError("VCP URI version cannot be empty")
+
+    if (
+        not path
+        or path[0] in ("/", ".")
+        or path[-1] in ("/", ".")
+        or "//" in path
+        or ".." in path
+        or "./" in path
+        or "/." in path
+    ):
+        raise ValueError(f"VCP URI has empty or non-canonical path segments: {uri}")
 
     token = path.replace("/", ".")
-    if version:
+    if version is not None:
         token += f"@{version}"
     canonical = canonicalize_token(token)
     return Token.parse(canonical).full

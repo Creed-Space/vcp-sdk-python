@@ -43,6 +43,8 @@ def _emit(payload: dict[str, Any], quiet_key: str | None, args: argparse.Namespa
 def _read_json_document(path: str) -> dict[str, Any]:
     try:
         source = Path(path)
+        if source.is_symlink():
+            raise ProtocolError(f"cannot read {path}: document must not be a symbolic link")
         if source.stat().st_size > MAX_JSON_DOCUMENT_BYTES:
             raise ProtocolError(f"cannot read {path}: document exceeds {MAX_JSON_DOCUMENT_BYTES} byte size cap")
         with source.open("rb") as handle:
