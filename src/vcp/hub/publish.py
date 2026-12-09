@@ -93,6 +93,31 @@ def _publish_mutex(root: Path):
                 fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
 
 
+_ORPHAN_STAGING_RE = re.compile(r"\.[0-9.]+\.staging-[A-Za-z0-9_]+\Z")
+
+
+def _remove_orphan_staging(root: Path) -> None:
+    """Remove staging dirs left by a publisher that was killed mid-commit.
+
+    Call only while holding ``_publish_mutex``: publish creates and consumes
+    its staging dir inside the mutex, so any staging dir seen here belongs to a
+    process that died. Left in place it fails lint, and so every later publish.
+    Symbolic links are never followed or removed; lint reports them.
+    """
+    ns_root = root / "namespaces"
+    if ns_root.is_symlink() or not ns_root.is_dir():
+        return
+    for ns_dir in ns_root.iterdir():
+        if ns_dir.is_symlink() or not ns_dir.is_dir():
+            continue
+        for id_dir in ns_dir.iterdir():
+            if id_dir.is_symlink() or not id_dir.is_dir():
+                continue
+            for child in id_dir.iterdir():
+                if _ORPHAN_STAGING_RE.fullmatch(child.name) and not child.is_symlink() and child.is_dir():
+                    shutil.rmtree(child)
+
+
 def _write_bytes_atomically(path: Path, data: bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, raw_temp = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
@@ -319,6 +344,7 @@ def publish(
     index_sig_path = _safe_hub_path(root, "index.json.ed25519.sig")
     stored_sig_name = artifact_path.name + ".ed25519.sig"
     with _publish_mutex(root):
+        _remove_orphan_staging(root)
         old_index = _read_bounded(index_path, MAX_FETCH_BYTES, "index.json") if index_path.is_file() else None
         old_index_sig = (
             _read_bounded(index_sig_path, MAX_SIGNATURE_SIDECAR_BYTES, "index signature")

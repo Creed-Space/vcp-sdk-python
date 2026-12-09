@@ -195,6 +195,34 @@ def _record_sequences(
     seen["namespace_sequence"] = max(seen.get("namespace_sequence", 0), namespace_sequence)
 
 
+def _recover_orphan_backups(parent: Path, version: str, dest_dir: Path) -> None:
+    """Undo the swap of a reinstall that was killed mid-commit.
+
+    Call only while holding ``_lockfile_mutex``: ``_commit_install`` creates and
+    consumes its backup dir inside that mutex, so any backup seen here belongs
+    to a process that died. If it died between moving ``dest_dir`` aside and
+    moving staging in, ``dest_dir`` is missing and the backup is restored, which
+    puts the tree back where the unchanged lock expects it; otherwise the
+    backup is a stale copy and is removed. Symbolic links are left alone.
+    Staging dirs for this version are also created inside the mutex, so any
+    seen here are orphans and are removed.
+    """
+    prefix = f".{version}.backup-"
+    staging_prefix = f".{version}.staging-"
+    for child in parent.iterdir():
+        if child.is_symlink() or not child.is_dir():
+            continue
+        if child.name.startswith(staging_prefix):
+            shutil.rmtree(child)
+            continue
+        if not child.name.startswith(prefix):
+            continue
+        if not dest_dir.exists() and not dest_dir.is_symlink():
+            os.replace(child, dest_dir)
+        else:
+            shutil.rmtree(child)
+
+
 def _commit_install(
     *,
     target: Path,
@@ -214,14 +242,19 @@ def _commit_install(
     """Atomically commit verified files and their pin, rolling back on failure."""
     parent = dest_dir.parent
     parent.mkdir(parents=True, exist_ok=True)
-    staging = Path(tempfile.mkdtemp(prefix=f".{version}.staging-", dir=parent))
+    staging: Path | None = None
     backup: Path | None = None
     try:
-        for filename, data in files:
+        for filename, _ in files:
             validate_artifact_filename(filename)
-            (staging / filename).write_bytes(data)
 
         with _lockfile_mutex(lock_file):
+            _recover_orphan_backups(parent, version, dest_dir)
+            # Staging is created inside the mutex, so any staging dir seen here
+            # was left by an install that died; it is removed before this one.
+            staging = Path(tempfile.mkdtemp(prefix=f".{version}.staging-", dir=parent))
+            for filename, data in files:
+                (staging / filename).write_bytes(data)
             _check_sequences(registry, index, ns_registry, target, lock_file)
             lock = _load_lock(lock_file)
             # Published versions are immutable: a registry that now serves
@@ -270,7 +303,7 @@ def _commit_install(
             shutil.rmtree(backup, ignore_errors=True)
         return [str((dest_dir / filename).relative_to(target)) for filename, _ in files]
     finally:
-        if staging.exists():
+        if staging is not None and staging.exists():
             shutil.rmtree(staging, ignore_errors=True)
         if backup is not None and backup.exists():
             shutil.rmtree(backup, ignore_errors=True)
