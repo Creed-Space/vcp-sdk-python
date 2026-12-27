@@ -1,11 +1,10 @@
-# vcp-sdk
+<a href="https://valuecontextprotocol.org/"><img src="https://valuecontextprotocol.org/apple-touch-icon.png" width="72" alt="Value Context Protocol"></a>
 
-Python SDK for the **Value Context Protocol (VCP)** — portable AI ethics
-validation — plus the **Creed Commons** client (`vcp` CLI) for installing
-signed value artifacts.
+# Value Context Protocol
 
-- Protocol and docs: [valuecontextprotocol.org](https://valuecontextprotocol.org)
-- Creed Commons registry: [Creed-Space/vcp-hub](https://github.com/Creed-Space/vcp-hub)
+The legacy `vcp-sdk` Python package includes an MCP server for validating VCP tokens, interpreting CSM1 codes and encoding context. The Creed Commons CLI installs signed value artifacts.
+
+[Official MCP Registry](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.Creed-Space%2Fvcp-mcp/versions/latest) · [Protocol and documentation](https://valuecontextprotocol.org/) · [Creed Commons](https://github.com/Creed-Space/vcp-hub)
 
 ## Legacy distribution status
 
