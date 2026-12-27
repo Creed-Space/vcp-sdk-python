@@ -7,12 +7,35 @@ FROM python:3.12-slim
 
 WORKDIR /app
 
-# Copy the package sources, then install from them. Building from the checkout
-# rather than PyPI means the image always matches this commit — no window where
-# the container serves a version that has not been released yet.
+# Copy package metadata first and install runtime dependencies with checksum-verified uv
+# so application-code edits reuse the cached dependency layer.
 COPY pyproject.toml README.md LICENSE ./
+RUN python3 -c "import hashlib, os, platform, subprocess, tarfile, tempfile, urllib.request; \
+arch = platform.machine(); \
+url = 'https://github.com/astral-sh/uv/releases/download/0.13.13/uv-x86_64-unknown-linux-gnu.tar.gz'; \
+sha = 'f5721ccf97321af0b405ca7d615a830a332848e3dfb293bcd93e95c829ab37a9'; \
+(lambda: ( \
+  (d := tempfile.mkdtemp()), \
+  (p := os.path.join(d, 'uv.tgz')), \
+  urllib.request.urlretrieve(url, p), \
+  (actual := hashlib.sha256(open(p, 'rb').read()).hexdigest()), \
+  actual == sha or (_ for _ in ()).throw(SystemExit(f'uv sha256 mismatch: {actual}')), \
+  tarfile.open(p, 'r:gz').extractall(d), \
+  os.replace(os.path.join(d, 'uv-x86_64-unknown-linux-gnu', 'uv'), '/usr/local/bin/uv') \
+))() if arch in ('x86_64', 'amd64') else None" && \
+    if [ -x /usr/local/bin/uv ]; then \
+      uv pip install --system --no-cache 'mcp>=1.8,<2'; \
+    else \
+      pip install --no-cache-dir 'mcp>=1.8,<2'; \
+    fi
+
+# Copy package sources after dependency installation so edits skip dependency resolution.
 COPY src ./src
-RUN pip install --no-cache-dir '.[mcp]'
+RUN if [ -x /usr/local/bin/uv ]; then \
+      uv pip install --system --no-cache --no-deps . && rm -f /usr/local/bin/uv; \
+    else \
+      pip install --no-cache-dir --no-deps .; \
+    fi
 
 # vcp-mcp has no authentication. This image opts out of its "no unauthenticated
 # non-loopback bind" guard because it is deployed either behind a gateway that

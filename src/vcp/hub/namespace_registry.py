@@ -31,7 +31,13 @@ from dataclasses import dataclass
 from .._json import loads_strict
 from .errors import VerificationError
 from .keys import PINNED_PUBLISHER_KEYS
-from .verify import MAX_KEY_ID_LENGTH, MAX_SIGNATURE_SIDECAR_BYTES, NS_REGISTRY_CONTEXT, verify_detached
+from .verify import (
+    HYBRID_KEY_PREFIX,
+    MAX_KEY_ID_LENGTH,
+    MAX_SIGNATURE_SIDECAR_BYTES,
+    NS_REGISTRY_CONTEXT,
+    verify_detached,
+)
 
 REGISTRY_FILENAME = "namespace_registry.json"
 REGISTRY_VERSION = 1
@@ -279,9 +285,11 @@ def parse_namespace_registry(registry_bytes: bytes, sig_bytes: bytes | None) -> 
                 or len(key_id) > MAX_KEY_ID_LENGTH
                 or not isinstance(pem, str)
                 or len(pem) > MAX_PEM_LENGTH
-                or "BEGIN PUBLIC KEY" not in pem
+                or ("BEGIN PUBLIC KEY" not in pem and not pem.startswith(HYBRID_KEY_PREFIX))
             ):
-                raise VerificationError(f"namespace {name!r}: key {key_id!r} is not a PEM public key")
+                raise VerificationError(
+                    f"namespace {name!r}: key {key_id!r} is not a PEM or {HYBRID_KEY_PREFIX[:-1]} public key"
+                )
             if name != FOUNDER_NAMESPACE and (key_id in PINNED_PUBLISHER_KEYS or pem.strip() in root_pems):
                 raise VerificationError(
                     f"namespace {name!r}: key {key_id!r} collides with a pinned ROOT key id or key; "
