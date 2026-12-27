@@ -3,7 +3,7 @@
   "name": "io.github.Creed-Space/vcp-mcp",
   "title": "Value Context Protocol",
   "description": "Validate VCP tokens, interpret CSM1 codes and encode context with the legacy Python SDK.",
-  "version": "0.9.0",
+  "version": "0.9.1",
   "websiteUrl": "https://valuecontextprotocol.org/",
   "icons": [
     {
@@ -22,7 +22,7 @@
     {
       "registryType": "pypi",
       "identifier": "vcp-sdk",
-      "version": "0.9.0",
+      "version": "0.9.1",
       "transport": {
         "type": "stdio"
       }

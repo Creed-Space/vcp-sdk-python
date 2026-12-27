@@ -8,7 +8,9 @@ The legacy `vcp-sdk` Python package includes an MCP server for validating VCP to
 
 ## Legacy distribution status
 
-This repository supplies the legacy standalone `vcp-sdk` 0.9.0 distribution on
+The [0.9.1 release](https://pypi.org/project/vcp-sdk/0.9.1/) adds the VCP icon and website to the MCP handshake on compatible clients. Its server name remains `vcp`.
+
+This patch builds on the legacy standalone `vcp-sdk` 0.9.0 distribution on
 [PyPI](https://pypi.org/project/vcp-sdk/0.9.0/) and the
 `io.github.Creed-Space/vcp-mcp` 0.9.0 server entry in the MCP Registry. It is
 separate from, and is not, the project-maintained VCP-SDK. To review and run
@@ -21,7 +23,7 @@ python -m pip install .
 python -m pip install ".[hub]"  # include the Creed Commons CLI dependencies
 ```
 
-This candidate and the project-maintained VCP-SDK both use the `vcp` Python
+This distribution and the project-maintained VCP-SDK both use the `vcp` Python
 import namespace. Install them in separate virtual environments. Installing
 both into one environment is unsupported because one distribution can replace
 the other's modules.

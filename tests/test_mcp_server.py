@@ -49,6 +49,29 @@ def call(result: Any) -> dict[str, Any]:
     return json.loads(result.content[0].text)
 
 
+def test_published_server_identity():
+    from inspect import signature
+
+    from mcp.server.fastmcp import FastMCP
+
+    from vcp import __version__
+
+    async def initialize():
+        async with stdio_client(SERVER_PARAMS) as (read, write):
+            async with ClientSession(read, write) as session:
+                return (await session.initialize()).serverInfo
+
+    info = asyncio.run(asyncio.wait_for(initialize(), timeout=60))
+    assert info.name == "vcp"
+    assert info.version == __version__
+    if "icons" in signature(FastMCP).parameters:
+        assert info.websiteUrl == "https://valuecontextprotocol.org/"
+        assert info.icons and len(info.icons) == 1
+        assert info.icons[0].src == info.websiteUrl + "apple-touch-icon.png"
+        assert info.icons[0].mimeType == "image/png"
+        assert info.icons[0].sizes == ["180x180"]
+
+
 def test_handshake_and_tool_list():
     async def body(session):
         return await session.list_tools()
