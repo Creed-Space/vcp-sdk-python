@@ -1,8 +1,19 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.Creed-Space/vcp-mcp",
-  "description": "Value Context Protocol tools: VCP/I tokens, CSM1 codes, VCP-Lite, and context encoding.",
+  "title": "Value Context Protocol",
+  "description": "Validate VCP tokens, interpret CSM1 codes and encode context with the legacy Python SDK.",
   "version": "0.9.0",
+  "websiteUrl": "https://valuecontextprotocol.org/",
+  "icons": [
+    {
+      "src": "https://valuecontextprotocol.org/apple-touch-icon.png",
+      "mimeType": "image/png",
+      "sizes": [
+        "180x180"
+      ]
+    }
+  ],
   "repository": {
     "url": "https://github.com/Creed-Space/vcp-sdk-python",
     "source": "github"
