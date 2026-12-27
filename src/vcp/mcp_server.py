@@ -20,6 +20,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+from inspect import signature
 from pathlib import Path
 from typing import Any
 
@@ -37,7 +38,17 @@ _EXAMPLES_DIR = Path(__file__).parent / "_examples"
 
 from vcp import __version__
 
-mcp = FastMCP("vcp")
+# Older supported versions of FastMCP predate server icons.
+_branding: dict[str, Any] = {}
+if "icons" in signature(FastMCP).parameters:
+    from mcp.types import Icon
+
+    _branding = {
+        "website_url": "https://valuecontextprotocol.org/",
+        "icons": [Icon(src="https://valuecontextprotocol.org/apple-touch-icon.png", mimeType="image/png", sizes=["180x180"])],
+    }
+
+mcp = FastMCP("vcp", **_branding)
 # FastMCP exposes no public version parameter; without this, the initialize
 # handshake reports the mcp SDK's version as serverInfo.version. The low-level
 # server's `version` feeds create_initialization_options() directly.

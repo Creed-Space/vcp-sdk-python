@@ -1,15 +1,16 @@
-# vcp-sdk
+<a href="https://valuecontextprotocol.org/"><img src="https://valuecontextprotocol.org/apple-touch-icon.png" width="72" alt="Value Context Protocol"></a>
 
-Python SDK for the **Value Context Protocol (VCP)** — portable AI ethics
-validation — plus the **Creed Commons** client (`vcp` CLI) for installing
-signed value artifacts.
+# Value Context Protocol
 
-- Protocol and docs: [valuecontextprotocol.org](https://valuecontextprotocol.org)
-- Creed Commons registry: [Creed-Space/vcp-hub](https://github.com/Creed-Space/vcp-hub)
+The legacy `vcp-sdk` Python package includes an MCP server for validating VCP tokens, interpreting CSM1 codes and encoding context. The Creed Commons CLI installs signed value artifacts.
+
+[Official MCP Registry](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.Creed-Space%2Fvcp-mcp/versions/latest) · [Protocol and documentation](https://valuecontextprotocol.org/) · [Creed Commons](https://github.com/Creed-Space/vcp-hub)
 
 ## Legacy distribution status
 
-This repository supplies the legacy standalone `vcp-sdk` 0.9.0 distribution on
+The [0.9.1 release](https://pypi.org/project/vcp-sdk/0.9.1/) adds the VCP icon and website to the MCP handshake on compatible clients. Its server name remains `vcp`.
+
+This patch builds on the legacy standalone `vcp-sdk` 0.9.0 distribution on
 [PyPI](https://pypi.org/project/vcp-sdk/0.9.0/) and the
 `io.github.Creed-Space/vcp-mcp` 0.9.0 server entry in the MCP Registry. It is
 separate from, and is not, the project-maintained VCP-SDK. To review and run
@@ -22,7 +23,7 @@ python -m pip install .
 python -m pip install ".[hub]"  # include the Creed Commons CLI dependencies
 ```
 
-This candidate and the project-maintained VCP-SDK both use the `vcp` Python
+This distribution and the project-maintained VCP-SDK both use the `vcp` Python
 import namespace. Install them in separate virtual environments. Installing
 both into one environment is unsupported because one distribution can replace
 the other's modules.

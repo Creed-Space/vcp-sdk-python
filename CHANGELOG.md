@@ -5,6 +5,12 @@ All notable changes to the `vcp` Python SDK will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.1] - 2026-12-27
+
+### Changed
+
+- The VCP server advertises its website and icon to MCP clients when supported by the installed MCP library. Its name, seven tools and transports are unchanged.
+
 ## [0.9.0] - 2026-11-06
 
 ### Security
