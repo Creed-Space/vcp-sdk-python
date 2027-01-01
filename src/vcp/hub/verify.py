@@ -447,7 +447,13 @@ def countersign_message_context(ref: str) -> bytes:
     return COUNTERSIGN_CONTEXT + ref.encode("ascii") + b"\x00"
 
 
-def verify_countersignature(content: bytes, countersig_bytes: bytes | None, ref: str) -> VerifiedArtifact:
+def verify_countersignature(
+    content: bytes,
+    countersig_bytes: bytes | None,
+    ref: str,
+    *,
+    require_pq: bool | None = None,
+) -> VerifiedArtifact:
     """Verify a `verified`-tier counter-signature against the PINNED ROOT only.
 
     The signature covers ``COUNTERSIGN_CONTEXT + ref + NUL + content`` — bound
@@ -462,4 +468,5 @@ def verify_countersignature(content: bytes, countersig_bytes: bytes | None, ref:
         context=countersign_message_context(ref),
         what=f"counter-signature for {ref}",
         publisher_keys=None,  # ROOT only
+        require_pq=require_pq,
     )

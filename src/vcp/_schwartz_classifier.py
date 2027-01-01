@@ -43,7 +43,6 @@ VALUE_DATA: dict[str, dict[str, set[str] | str]] = {
             "leadership",
             "command",
             "prestige",
-            "social power",
             "hierarchy",
             "dominant",
             "commanding",
@@ -156,7 +155,6 @@ VALUE_DATA: dict[str, dict[str, set[str] | str]] = {
             "curious",
             "explore",
             "privacy",
-            "own goals",
             "choosing",
             "free",
             "liberty",
@@ -183,11 +181,9 @@ VALUE_DATA: dict[str, dict[str, set[str] | str]] = {
             "peace",
             "broad-minded",
             "wisdom",
-            "social justice",
             "nature",
             "beauty",
             "harmony",
-            "world peace",
             "equity",
             "universal",
             "ecological",
@@ -323,8 +319,6 @@ VALUE_DATA: dict[str, dict[str, set[str] | str]] = {
             "protect",
             "health",
             "belonging",
-            "national security",
-            "family security",
             "safe",
             "stable",
             "predictable",
@@ -369,6 +363,11 @@ OPPOSING_PAIRS: list[tuple[str, str]] = [
 ]
 
 
+MAX_PRINCIPLE_LENGTH = 4096
+MAX_PRINCIPLE_TYPE_LENGTH = 64
+MAX_EXISTING_VALUES = 32
+
+
 @dataclass
 class Classification:
     """Result of Schwartz value classification."""
@@ -388,6 +387,15 @@ def classify_principle(text: str, principle_type: str = "never") -> Classificati
 
     Returns classification with confidence score and top-3 candidates.
     """
+    if not isinstance(text, str):
+        raise ValueError("principle_text must be a string")
+    if len(text) > MAX_PRINCIPLE_LENGTH:
+        raise ValueError(f"principle_text exceeds maximum length {MAX_PRINCIPLE_LENGTH}")
+    if not isinstance(principle_type, str) or not principle_type or len(principle_type) > MAX_PRINCIPLE_TYPE_LENGTH:
+        raise ValueError(f"principle_type must be a non-empty string of at most {MAX_PRINCIPLE_TYPE_LENGTH} characters")
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in principle_type):
+        raise ValueError("principle_type contains a control character")
+
     text_lower = text.lower()
     words = set(re.findall(r"[a-z][a-z'-]+", text_lower))
     # Build bigrams from consecutive words

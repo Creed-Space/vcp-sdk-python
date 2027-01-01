@@ -66,6 +66,7 @@
           "minProperties": 1,
           "properties": {
             "ed25519": { "type": "string" },
+            "ed25519+mldsa65": { "type": "string" },
             "gpg": { "type": "string" }
           },
           "additionalProperties": { "type": "string" }

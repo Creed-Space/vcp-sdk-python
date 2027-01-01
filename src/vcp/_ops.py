@@ -15,6 +15,7 @@ from typing import Any
 from . import __version__
 from ._schwartz_classifier import (
     HIGHER_ORDER_MAPPING,
+    MAX_EXISTING_VALUES,
     classify_principle,
     detect_tensions,
 )
@@ -186,18 +187,25 @@ def classify_principle_op(
     existing_values: list[str] | None = None,
 ) -> dict[str, Any]:
     """Map a principle to a Schwartz value and flag circular-model tensions."""
-    if existing_values:
+    normalized_existing: list[str] = []
+    if existing_values is not None:
         if not isinstance(existing_values, list) or not all(isinstance(v, str) for v in existing_values):
             return {"error": "existing_values must be a list of Schwartz value names"}
-        existing_values = [value.lower() for value in existing_values]
-        unknown = [value for value in existing_values if value not in HIGHER_ORDER_MAPPING]
+        if len(existing_values) > MAX_EXISTING_VALUES:
+            return {"error": f"existing_values must contain at most {MAX_EXISTING_VALUES} items"}
+        lowered = [value.lower() for value in existing_values]
+        unknown = [value for value in lowered if value not in HIGHER_ORDER_MAPPING]
         if unknown:
             return {
                 "error": f"unknown Schwartz values in existing_values: {', '.join(unknown)}",
                 "accepted_values": list(HIGHER_ORDER_MAPPING),
             }
+        normalized_existing = list(dict.fromkeys(lowered))
 
-    classification = classify_principle(principle_text, principle_type)
+    try:
+        classification = classify_principle(principle_text, principle_type)
+    except ValueError as exc:
+        return {"error": str(exc)}
 
     result: dict[str, Any] = {
         "principle": principle_text,
@@ -209,8 +217,8 @@ def classify_principle_op(
         "candidates": classification.top_3,
     }
 
-    if existing_values:
-        result["tensions"] = detect_tensions(classification.primary_value, existing_values)
+    if normalized_existing:
+        result["tensions"] = detect_tensions(classification.primary_value, normalized_existing)
 
     return result
 

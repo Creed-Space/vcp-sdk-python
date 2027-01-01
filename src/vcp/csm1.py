@@ -349,9 +349,17 @@ class CSM1Code:
             rendered = ", ".join(f"{left.value}+{right.value}" for left, right in conflicts)
             raise ValueError(f"CSM1 contains mutually exclusive scopes: {rendered}")
         if self.token is not None:
-            if not isinstance(self.token, str):
-                raise ValueError("token must be a string")
-            Token.parse(self.token)
+            if not isinstance(self.token, str) or self.token.startswith(("creed://", "vcp://")):
+                raise ValueError("token must be a canonical VCP/I token string")
+            parsed_token = Token.parse(self.token)
+            if parsed_token.namespace is not None and re.fullmatch(r"[A-Z]{1,8}", parsed_token.namespace) is None:
+                raise ValueError("Namespace must be 1-8 uppercase letters")
+            if parsed_token.namespace is not None:
+                if self.namespace is None:
+                    self.namespace = parsed_token.namespace
+                elif self.namespace != parsed_token.namespace:
+                    raise ValueError("CSM1 namespace conflicts with COMPACT token namespace")
+            self.token = parsed_token.full
         # COMPACT codes carry the custom identity in the UVC token rather than
         # in a namespace field (spec §2.8.3: CS1|custom|3|company.acme.legal|O,W).
         if self.persona is Persona.CUSTOM and not self.namespace and not self.token:
@@ -463,7 +471,15 @@ class CSM1Code:
 
     def to_compact(self, uvc_token: str) -> str:
         """Serialize to COMPACT format."""
-        token = Token.parse(uvc_token).full
+        if not isinstance(uvc_token, str) or uvc_token.startswith(("creed://", "vcp://")):
+            raise ValueError("COMPACT CSM1 requires a canonical VCP/I token, not a URI")
+        parsed_token = Token.parse(uvc_token)
+        if parsed_token.namespace is not None:
+            if re.fullmatch(r"[A-Z]{1,8}", parsed_token.namespace) is None:
+                raise ValueError("COMPACT CSM1 token namespace must be 1-8 uppercase letters")
+            if self.namespace is not None and parsed_token.namespace != self.namespace:
+                raise ValueError("UVC token namespace conflicts with CSM1 namespace")
+        token = parsed_token.full
         scope_list = ",".join(s.value for s in self.scopes)
         if not scope_list:
             raise ValueError("COMPACT CSM1 requires at least one scope")

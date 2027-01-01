@@ -44,6 +44,8 @@ from .registry import DEFAULT_REGISTRY_URL, MAX_FETCH_BYTES, RegistryClient
 def _read_base_entry(path: str) -> dict:
     source = Path(path)
     try:
+        if source.is_symlink():
+            raise HubError(f"base entry {path} must not be a symbolic link")
         if source.stat().st_size > MAX_FETCH_BYTES:
             raise HubError(f"base entry {path} exceeds size cap")
         with source.open("rb") as handle:
